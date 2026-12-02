@@ -171,7 +171,11 @@ def get_profile():
     return profile
 
 @app.get("/api/metrics")
-def metrics():
+def metrics(x_metrics_token: str = Header(default="")):
+    # 内部指标不对外暴露；用错 token 返回 404，不暴露这个端点存在
+    if x_metrics_token != config.METRICS_TOKEN:
+        raise HTTPException(status_code=404)
+
     data = monitor.collect_metrics(r)
     data["alerts"] = monitor.check_alerts(r)
     return data
@@ -257,7 +261,7 @@ def delete_history(record_id: int, user_id: int = Depends(get_current_user)):
         conn.execute(text("DELETE FROM analyses WHERE id = :id"), {"id": record_id})
         conn.commit()
     return {"ok": True}
-    
+
 r = redis.Redis(
     host=config.REDIS_HOST,
     port=config.REDIS_PORT,
