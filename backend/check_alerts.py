@@ -37,8 +37,9 @@ def main() -> int:
         socket_connect_timeout=2,
     )
 
-    # 多 worker / 多次调用时，只有一个进程真正发告警
-    if not acquire_check_lock(cache):
+     # 多 worker / 多次调用时，只有一个进程真正发告警。
+    # 锁 TTL 必须小于 cron 间隔（60 秒），否则下一次调度会被自己挡住。
+    if not acquire_check_lock(cache, ttl_seconds=50):
         logger.info("another check is running, skip")
         return 0
 
@@ -47,7 +48,12 @@ def main() -> int:
     except Exception:  # noqa: BLE001
         logger.exception("alert check failed")
         return 2
-
+    finally:
+        # 主动释放；万一进程中途崩了，靠 50 秒 TTL 兜底
+        try:
+            cache.delete("metrics:check_lock")
+        except Exception:  # noqa: BLE001
+            pass
     if not alerts:
         return 0
 
@@ -70,3 +76,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
