@@ -11,6 +11,12 @@
 import json
 from datetime import datetime, timedelta, timezone
 
+import time
+
+from fastapi import Request
+from starlette.concurrency import run_in_threadpool
+
+import monitor
 import redis
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -78,7 +84,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
+@app.middleware("http")
+async def record_metrics(request: Request, call_next):
+    started = time.perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        elapsed = int((time.perf_counter() - started) * 1000)
+        await run_in_threadpool(monitor.record_request, r, request.url.path, 500, elapsed)
+        raise
+    elapsed = int((time.perf_counter() - started) * 1000)
+    await run_in_threadpool(monitor.record_request, r, request.url.path,
+                            response.status_code, elapsed)
+    return response
 
 # ── 路由：账户 ────────────────────────────────────────
 
@@ -142,7 +160,11 @@ profile = {
 @app.get("/api/profile")
 def get_profile():
     return profile
-
+@app.get("/api/metrics")
+def metrics():
+    data = monitor.collect_metrics(r)
+    data["alerts"] = monitor.check_alerts(r)
+    return data
 
 # ── 路由：分析 ────────────────────────────────────────
 
@@ -183,23 +205,23 @@ def history(page: int = 1, size: int = 10, user_id: int = Depends(get_current_us
         ).fetchone()[0]
         result = conn.execute(
             text(
-                "SELECT text, pinyin, score, label, created_at FROM analyses "
+                "SELECT id, text, pinyin, score, label, created_at FROM analyses "
                 "WHERE user_id = :uid ORDER BY id DESC LIMIT :lim OFFSET :off"
             ),
             {"uid": user_id, "lim": size, "off": offset},
         )
         records = [
             {
-                "text": row[0],
-                "pinyin": row[1],
-                "score": row[2],
-                "label": row[3],
-                "created_at": row[4],
+                "id": row[0],
+                "text": row[1],
+                "pinyin": row[2],
+                "score": row[3],
+                "label": row[4],
+                "created_at": row[5],
             }
             for row in result
         ]
     return {"records": records, "total": total, "page": page, "size": size}
-
 
 @app.delete("/api/history/{record_id}")
 def delete_history(record_id: int, user_id: int = Depends(get_current_user)):
