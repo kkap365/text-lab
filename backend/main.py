@@ -8,26 +8,30 @@
 
 行数对比：218 行 → 约 120 行
 """
+"""文字实验室后端入口：app 创建、中间件、鉴权依赖、路由定义。"""
 import json
+import logging
+import time
 from datetime import datetime, timedelta, timezone
 
-import time
-
-from fastapi import Request
-from starlette.concurrency import run_in_threadpool
-
-import monitor
 import redis
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 import config
+import monitor
 import services
 from schemas import AnalyzeRequest, LoginRequest, RegisterRequest
+
+logger = logging.getLogger(__name__)
+
+app = FastAPI()
 
 app = FastAPI()
 
@@ -84,6 +88,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 @app.middleware("http")
 async def record_metrics(request: Request, call_next):
     started = time.perf_counter()
@@ -103,16 +108,18 @@ async def record_metrics(request: Request, call_next):
 @app.post("/api/register")
 def register(req: RegisterRequest):
     with engine.connect() as conn:
-        exists = conn.execute(
-            text("SELECT id FROM users WHERE username=:u"), {"u": req.username}
-        ).fetchone()
-        if exists:
-            return {"error": "用户名已存在"}
-        conn.execute(
-            text("INSERT INTO users (username, password_hash) VALUES (:u, :h)"),
-            {"u": req.username, "h": pwd_context.hash(req.password)},
-        )
-        conn.commit()
+        try:
+            conn.execute(
+                text("INSERT INTO users (username, password_hash) VALUES (:u, :h)"),
+                {"u": req.username, "h": pwd_context.hash(req.password)},
+            )
+            conn.commit()
+        except IntegrityError:
+            # 靠数据库唯一索引兜底，避免「先查再插」的并发竞态
+            logger.warning("register conflict: username=%s", req.username)
+            raise HTTPException(status_code=409, detail="用户名已存在")
+
+    logger.info("register ok: username=%s", req.username)
     return {"ok": True}
 
 
@@ -123,10 +130,13 @@ def login(req: LoginRequest):
             text("SELECT id, username, password_hash FROM users WHERE username=:u"),
             {"u": req.username},
         ).fetchone()
-    if not user:
-        return {"error": "用户不存在"}
-    if not pwd_context.verify(req.password, user.password_hash):
-        return {"error": "密码错误"}
+
+    # 两种情况返回同一个消息：不能区分「用户不存在」和「密码错误」，
+    # 否则等于告诉攻击者「这个用户名存在」。
+    if not user or not pwd_context.verify(req.password, user.password_hash):
+        logger.warning("login failed: username=%s", req.username)
+        raise HTTPException(status_code=401, detail="用户名或密码错误")
+
     token = jwt.encode(
         {
             "sub": str(user.id),
@@ -137,7 +147,6 @@ def login(req: LoginRequest):
         algorithm=config.JWT_ALGORITHM,
     )
     return {"token": token, "username": user.username}
-
 
 # ── 路由：首页配置 ────────────────────────────────────
 
@@ -160,6 +169,7 @@ profile = {
 @app.get("/api/profile")
 def get_profile():
     return profile
+
 @app.get("/api/metrics")
 def metrics():
     data = monitor.collect_metrics(r)
@@ -173,19 +183,28 @@ def analyze(req: AnalyzeRequest, user_id: int = Depends(get_current_user)):
     try:
         text = services.validate_text(req.text, config.TEXT_MAX_LEN)
     except ValueError as e:
+        logger.warning("analyze rejected: user=%s reason=%s", user_id, e)
         raise HTTPException(status_code=400, detail=str(e))
 
-    cached = r.get(f"analysis:{text}")
-    if cached:
-        return json.loads(cached)
+    # 缓存是可选加速，Redis 挂了不该影响主流程
+    try:
+        cached = r.get(f"analysis:{text}")
+        if cached:
+            return json.loads(cached)
+    except Exception:
+        logger.warning("cache read failed", exc_info=True)
 
     result = services.analyze_text(text)
     save_record(result, user_id)
-    r.setex(f"analysis:{text}", config.ANALYSIS_CACHE_TTL,
-            json.dumps(result, ensure_ascii=False))
-    r.zincrby(config.HOT_TEXTS_KEY, 1, text)
-    return result
 
+    try:
+        r.setex(f"analysis:{text}", config.ANALYSIS_CACHE_TTL,
+                json.dumps(result, ensure_ascii=False))
+        r.zincrby(config.HOT_TEXTS_KEY, 1, text)
+    except Exception:
+        logger.warning("cache write failed", exc_info=True)
+
+    return result
 
 @app.get("/api/hot")
 def hot():
@@ -238,3 +257,12 @@ def delete_history(record_id: int, user_id: int = Depends(get_current_user)):
         conn.execute(text("DELETE FROM analyses WHERE id = :id"), {"id": record_id})
         conn.commit()
     return {"ok": True}
+    
+r = redis.Redis(
+    host=config.REDIS_HOST,
+    port=config.REDIS_PORT,
+    db=config.REDIS_DB,
+    decode_responses=True,
+    socket_connect_timeout=1,
+    socket_timeout=1,
+)

@@ -17,17 +17,31 @@ export default function LoginCard({ onLogin }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username, password }),
       });
-      const data = await res.json();
-      if (data.error) {
-        setError(data.error);
+            const data = await res.json();
+
+      // 后端现在用状态码区分结果：401 登录失败、409 用户名已存在，
+      // 错误信息在 detail 字段里。
+      if (!res.ok) {
+        setError(data.detail || `请求失败：${res.status}`);
         return;
       }
+
+      if (isRegister) {
+        // 注册成功只返回 {"ok": true}，没有 token——切回登录态让用户登录
+        setIsRegister(false);
+        setError("注册成功，请用刚才的账号登录");
+        return;
+      }
+
+      // 登录成功：把 token 和用户名交给父组件
+      onLogin(data.token, username);
       // 登录成功：把 token 和用户名交给父组件
       onLogin(data.token, username);
     } catch (e) {
       setError("请求失败，请确认后端已启动");
     }
   }
+
 
   return (
     <article className="panel panel-full card">

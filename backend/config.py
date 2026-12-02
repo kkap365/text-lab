@@ -23,3 +23,4 @@ TEXT_MAX_LEN = 2000          # 单次分析的文本长度上限
 ANALYSIS_CACHE_TTL = 600     # 分析结果缓存秒数
 HOT_TEXTS_KEY = "hot_texts"  # 热门排行的 ZSET key
 HOT_TOP_N = 10               # 排行榜取前 N
+METRICS_TOKEN = os.getenv("METRICS_TOKEN", "dev-metrics-token-change-me")
