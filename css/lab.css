@@ -120,3 +120,105 @@
   font-weight: 600;
   color: var(--text-main);
 }
+
+/* 鈹€鈹€ 鍘嗗彶璁板綍鍒楄〃锛堣繖涓€鑺傛柊澧烇級 鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€鈹€ */
+
+.history-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: var(--radius-soft);
+  background: var(--surface-soft);
+}
+
+.history-text {
+  min-width: 0;
+}
+
+.history-text p {
+  color: var(--text-main);
+  font-size: 16px;
+  line-height: 1.47;
+  letter-spacing: -0.32px;
+  word-break: break-word;
+}
+
+.history-pinyin {
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  letter-spacing: -0.12px;
+}
+
+.history-meta {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.history-label,
+.history-score {
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.history-score {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.history-delete {
+  padding: 4px 12px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: transparent;
+  color: #b42318;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.3;
+  transition: background 0.2s;
+}
+
+.history-delete:hover {
+  background: rgba(180, 35, 24, 0.08);
+}
+
+.history-pager {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+.history-pager button {
+  padding: 6px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-main);
+  cursor: pointer;
+  font-size: 14px;
+  transition: opacity 0.2s;
+}
+
+.history-pager button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+

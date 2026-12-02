@@ -9,7 +9,8 @@ import PageHeading from "./PageHeading.jsx";
 import AnimatedCardGrid from "./AnimatedCardGrid.jsx";
 import InputCard from "./InputCard.jsx";
 import ResultCard from "./ResultCard.jsx";
-import LoginCard from "./LoginCard.jsx";   // 新增
+import LoginCard from "./LoginCard.jsx";
+import HistoryCard from "./HistoryCard.jsx";   // 新增
 import { textLab } from "../data/site.js";
 
 export default function TextLabView() {
@@ -41,8 +42,9 @@ export default function TextLabView() {
         <LoginCard onLogin={handleLogin} />
       )}
 
-       <InputCard onResult={setResult} token={token} />
+      <InputCard onResult={setResult} token={token} />
       <ResultCard result={result} />
+      <HistoryCard token={token} />
     </AnimatedCardGrid>
   );
 }
